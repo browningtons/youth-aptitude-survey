@@ -96,7 +96,6 @@ export default function Dashboard({ t }: Props) {
       loadData(true);
     }, REFRESH_INTERVAL_MS);
     return () => window.clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (loading) {
