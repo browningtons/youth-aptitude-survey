@@ -1,4 +1,3 @@
-import html2canvas from 'html2canvas';
 import type { Theme } from '../types';
 
 const BG_COLORS: Record<Theme, string> = {
@@ -25,6 +24,7 @@ export async function handleDownload(
 
     await new Promise(resolve => setTimeout(resolve, 50));
 
+    const { default: html2canvas } = await import('html2canvas');
     const canvas = await html2canvas(element, {
       scale: 2,
       useCORS: true,
