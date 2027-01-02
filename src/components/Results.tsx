@@ -62,6 +62,8 @@ export default function Results({ t, themeKey, name, ageGroup, getRankedAptitude
     text: String(r.score),
     color: CHART_COLORS[r.aptitude],
   }));
+  // The name is bold, so the sentence is drawn in the pieces either side of it.
+  const [beforeName, afterName] = tr('results.greeting').split('{name}');
   const scoreFact = leaderFact('results.top', scoreRows);
   const answered = scoreRows.reduce((sum, row) => sum + row.value, 0);
 
@@ -157,7 +159,7 @@ export default function Results({ t, themeKey, name, ageGroup, getRankedAptitude
         </div>
 
         <h2 className="text-3xl sm:text-4xl font-medium mb-4">
-          {tr('results.greeting').replace('{name}', '')} <span className="font-extrabold">{name}</span>!
+          {beforeName}<span className="font-extrabold">{name}</span>{afterName}
         </h2>
         <p className="opacity-80 mb-8 text-lg">{tr('results.subtitle')}</p>
 
