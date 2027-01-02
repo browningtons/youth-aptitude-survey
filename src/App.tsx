@@ -5,10 +5,10 @@ import { useI18n } from './i18n';
 import ThemeSelect from './components/ThemeSelect';
 import Onboarding from './components/Onboarding';
 import Survey from './components/Survey';
-import Results from './components/Results';
 
-// Admin pulls in Dashboard, Poster, recharts chart types that students never
-// see — lazy so the initial iPad download stays small.
+// Results pulls in recharts; Admin pulls in Dashboard + Poster — both lazy so
+// the initial iPad landing/survey download stays small and snappy.
+const Results = lazy(() => import('./components/Results'));
 const Admin = lazy(() => import('./components/Admin'));
 
 export default function App() {
@@ -57,17 +57,19 @@ export default function App() {
         )}
 
         {survey.step === 'results' && (
-          <Results
-            t={t}
-            themeKey={survey.themeKey}
-            name={survey.name}
-            ageGroup={survey.ageGroup}
-            getRankedAptitudes={survey.getRankedAptitudes}
-            getShareableURL={survey.getShareableURL}
-            isDownloading={survey.isDownloading}
-            setIsDownloading={survey.setIsDownloading}
-            onReset={survey.resetSurvey}
-          />
+          <Suspense fallback={<div className="opacity-60 text-sm font-medium p-8">Loading…</div>}>
+            <Results
+              t={t}
+              themeKey={survey.themeKey}
+              name={survey.name}
+              ageGroup={survey.ageGroup}
+              getRankedAptitudes={survey.getRankedAptitudes}
+              getShareableURL={survey.getShareableURL}
+              isDownloading={survey.isDownloading}
+              setIsDownloading={survey.setIsDownloading}
+              onReset={survey.resetSurvey}
+            />
+          </Suspense>
         )}
 
         {survey.step === 'admin' && (
