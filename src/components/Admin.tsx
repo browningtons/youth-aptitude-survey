@@ -27,7 +27,7 @@ export default function Admin({ t, onBack }: Props) {
           <ArrowLeft className="w-5 h-5" aria-hidden="true" /> {tr('admin.back')}
         </button>
 
-        <div className="flex gap-2 mb-8 border-b border-current/10 pb-4" role="tablist">
+        <div className="flex flex-wrap gap-2 mb-8 border-b border-current/10 pb-4" role="tablist">
           <button
             onClick={() => setTab('methodology')}
             role="tab"

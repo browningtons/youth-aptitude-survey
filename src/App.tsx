@@ -6,7 +6,7 @@ import ThemeSelect from './components/ThemeSelect';
 import Onboarding from './components/Onboarding';
 import Survey from './components/Survey';
 
-// Results pulls in recharts; Admin pulls in Dashboard + Poster — both lazy so
+// Results is long; Admin pulls in recharts, Dashboard + Poster — both lazy so
 // the initial iPad landing/survey download stays small and snappy.
 const Results = lazy(() => import('./components/Results'));
 const Admin = lazy(() => import('./components/Admin'));

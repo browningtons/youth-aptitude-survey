@@ -1,13 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import {
-  RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
-  LineChart, Line, XAxis, YAxis, CartesianGrid,
-  Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend,
-  BarChart, Bar
-} from 'recharts';
-import { RefreshCcw, TrendingUp, Trophy, Palette, Users, Calendar, Clock, Sparkles } from 'lucide-react';
-import type { Aptitude, AnalyticsData, ThemeStyles } from '../types';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { RefreshCcw, Trophy, Palette, Users, Calendar, Clock, Sparkles } from 'lucide-react';
+import type { AnalyticsData, ThemeStyles } from '../types';
 import { fetchAnalytics } from '../utils/fetchAnalytics';
+import { APTITUDES, everyDay, fill, formatDay, gradeFact, leaderFact, leaders, type Fact } from '../utils/chartFacts';
+import BarList from './BarList';
 import { useI18n } from '../i18n';
 
 // How often to silently re-poll the Sheets webhook during fair demo.
@@ -52,14 +49,22 @@ const THEME_COLORS: Record<string, string> = {
   forest: '#22c55e'
 };
 
-const ALL_APTITUDES: Aptitude[] = ['Builder', 'Thinker', 'Creator', 'Helper', 'Persuader', 'Organizer'];
+const AGE_GROUPS = ['elementary', 'jrHigh', 'highSchool'];
+
+// Grade levels and days have no colour of their own, so they share one that
+// reads on both the light and the dark styles.
+const PLAIN_BAR = '#6366f1';
+
+// Under this many surveys a grade level's percentages say more about who
+// walked up than about the grade.
+const MIN_TO_COMPARE = 5;
 
 interface Props {
   t: ThemeStyles;
 }
 
 export default function Dashboard({ t }: Props) {
-  const { t: tr } = useI18n();
+  const { t: tr, lang } = useI18n();
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -145,47 +150,49 @@ export default function Dashboard({ t }: Props) {
     );
   }
 
-  // Prepare chart data — ensure all 6 aptitudes always appear
-  const aptitudeData = ALL_APTITUDES.map(name => ({
-    name,
-    value: data.byAptitude[name] || 0
-  }));
-  const totalAptitudeVotes = aptitudeData.reduce((sum, d) => sum + d.value, 0) || 1;
+  const say = (fact: Fact) => fill(tr(fact.key), fact.vars);
+  const aptitudeLabel = (name: string) => tr(`aptitude.${name}`);
+  const withShare = (value: number, total: number) => `${value} (${Math.round((value / (total || 1)) * 100)}%)`;
+  const sum = (rows: { value: number }[]) => rows.reduce((total, row) => total + row.value, 0);
 
-  // Sort for leaderboard
-  const aptitudeLeaderboard = [...aptitudeData].sort((a, b) => b.value - a.value);
+  // All 6 aptitudes always appear, even at zero.
+  const aptitudeCounts = APTITUDES
+    .map(name => ({ name, label: aptitudeLabel(name), value: data.byAptitude[name] || 0 }))
+    .sort((a, b) => b.value - a.value);
+  const aptitudeTotal = sum(aptitudeCounts);
 
-  const themeData = Object.entries(data.byTheme).map(([name, value]) => ({ name, value }));
-  const ageGroupLabels: Record<string, string> = {
-    elementary: tr('survey.ageGroup.elementary'),
-    jrHigh: tr('survey.ageGroup.jrHigh'),
-    highSchool: tr('survey.ageGroup.highSchool')
-  };
-  const ageData = Object.entries(data.byAgeGroup).map(([key, value]) => ({
-    name: ageGroupLabels[key] || key,
-    value
-  }));
-  const timeData = data.byDate.map(d => ({ date: d.date, count: d.count }));
+  const styleCounts = Object.entries(data.byTheme)
+    .map(([name, value]) => ({ name, label: name in THEME_COLORS ? tr(`style.${name}`) : name, value }))
+    .sort((a, b) => b.value - a.value);
+  const styleTotal = sum(styleCounts);
 
-  // Cross-tab: stacked bar showing each grade level's top aptitudes side by side.
-  // `byAgeGroupAptitude` may be undefined on legacy payloads — fall back to
-  // zero rows so the chart renders an empty frame instead of crashing.
-  const crossTabRaw = data.byAgeGroupAptitude ?? [];
-  const crossTabData = crossTabRaw.map(row => ({
-    ...row,
-    name: ageGroupLabels[row.ageGroup] || row.ageGroup,
-  }));
-  // Hide the cross-tab entirely until at least one cell has data — an all-zero
-  // chart looks broken rather than empty.
-  const crossTabHasData = crossTabData.some(row =>
-    ALL_APTITUDES.some(apt => (row as unknown as Record<string, number>)[apt] > 0)
-  );
+  // Grade levels stay in school order, not ranked.
+  const gradeLabel = (key: string) => (AGE_GROUPS.includes(key) ? tr(`survey.ageGroup.${key}`) : key);
+  const gradeOrder = (key: string) => (AGE_GROUPS.includes(key) ? AGE_GROUPS.indexOf(key) : AGE_GROUPS.length);
+  const gradeCounts = Object.entries(data.byAgeGroup)
+    .map(([name, value]) => ({ name, label: gradeLabel(name), value }))
+    .sort((a, b) => gradeOrder(a.name) - gradeOrder(b.name));
+  const gradeTotal = sum(gradeCounts);
+
+  // `byAgeGroupAptitude` may be undefined on legacy payloads.
+  const grades = [...(data.byAgeGroupAptitude ?? [])]
+    .sort((a, b) => gradeOrder(a.ageGroup) - gradeOrder(b.ageGroup))
+    .map(row => ({ row, total: APTITUDES.reduce((total, apt) => total + (Number(row[apt]) || 0), 0) }))
+    .filter(grade => grade.total > 0);
+  const bigGrades = grades.filter(grade => grade.total >= MIN_TO_COMPARE);
+  const topShare = Math.max(0, ...bigGrades.flatMap(({ row, total }) => APTITUDES.map(apt => (Number(row[apt]) || 0) / total)));
+
+  const days = data.byDate.length > 0 ? everyDay(data.byDate) : [];
+  const dayRows = days.map(d => ({ label: formatDay(d.date, lang), value: d.count }));
+  const dayFact: Fact = (() => {
+    const fact = leaderFact('dashboard.day', dayRows);
+    if (dayRows.length === 1 && dayRows[0].value > 0) return { key: 'dashboard.daySingle', vars: fact.vars };
+    return fact.key === 'dashboard.day' && fact.vars.n === 1 ? { ...fact, key: 'dashboard.dayOne' } : fact;
+  })();
 
   // Stat helpers
-  const topAptitude = aptitudeLeaderboard.length > 0 ? aptitudeLeaderboard[0].name : '—';
-  const topTheme = themeData.length > 0
-    ? themeData.reduce((a, b) => a.value > b.value ? a : b).name
-    : '—';
+  const topAptitudes = leaders(aptitudeCounts);
+  const topStyles = leaders(styleCounts);
   const today = todayKey();
   const todayCount = data.byDate.find(d => d.date === today)?.count ?? 0;
   const avgDurationSec = data.avgDurationSec ?? null;
@@ -214,147 +221,85 @@ export default function Dashboard({ t }: Props) {
           value={avgDurationSec !== null ? formatDuration(avgDurationSec) : '—'}
           icon={<Clock className="w-5 h-5" />}
         />
-        <StatCard t={t} label={tr('dashboard.topAptitude')} value={topAptitude} icon={<Trophy className="w-5 h-5" />} color={APTITUDE_COLORS[topAptitude]} />
-        <StatCard t={t} label={tr('dashboard.mostUsedTheme')} value={topTheme} icon={<Palette className="w-5 h-5" />} color={THEME_COLORS[topTheme]} />
+        <StatCard t={t} label={tr('dashboard.topAptitude')} value={topAptitudes.length > 1 ? tr('dashboard.tie') : topAptitudes[0]?.label ?? '—'} icon={<Trophy className="w-5 h-5" />} color={topAptitudes.length === 1 ? APTITUDE_COLORS[topAptitudes[0].name] : undefined} />
+        <StatCard t={t} label={tr('dashboard.mostUsedTheme')} value={topStyles.length > 1 ? tr('dashboard.tie') : topStyles[0]?.label ?? '—'} icon={<Palette className="w-5 h-5" />} color={topStyles.length === 1 ? THEME_COLORS[topStyles[0].name] : undefined} />
       </div>
 
-      {/* Aptitude Leaderboard + Radar */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Leaderboard */}
-        <ChartCard t={t} title={tr('dashboard.aptitudeDistribution')}>
-          <div className="space-y-3">
-            {aptitudeLeaderboard.map((item, idx) => {
-              const pct = Math.round((item.value / totalAptitudeVotes) * 100);
-              const color = APTITUDE_COLORS[item.name] || '#6366f1';
-              return (
-                <div key={item.name} className="flex items-center gap-3">
-                  <span className="w-5 text-center font-extrabold text-xs opacity-40">{idx + 1}</span>
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-bold text-sm">{item.name}</span>
-                      <span className="text-xs font-bold opacity-60">{item.value} ({pct}%)</span>
-                    </div>
-                    <div className="w-full h-3 rounded-full bg-current/10 overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-700"
-                        style={{ width: `${pct}%`, backgroundColor: color }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+      <ChartCard t={t} title={say(leaderFact('dashboard.leader', aptitudeCounts))} note={fill(tr('dashboard.leaderDesc'), { total: aptitudeTotal })}>
+        <BarList
+          rows={aptitudeCounts.map(row => ({
+            key: row.name, label: row.label, value: row.value,
+            text: withShare(row.value, aptitudeTotal), color: APTITUDE_COLORS[row.name],
+          }))}
+        />
+      </ChartCard>
+
+      {/* Top matches by grade level — the "science" chart judges care about */}
+      {grades.length > 0 && (
+        <ChartCard t={t} title={say(gradeFact(bigGrades.map(grade => grade.row), aptitudeLabel))} note={tr('dashboard.aptitudeByAgeDesc')}>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-x-8 gap-y-8">
+            {grades.map(({ row, total }) => (
+              <div key={row.ageGroup}>
+                <h4 className="font-bold">{gradeLabel(row.ageGroup)}</h4>
+                <p className="text-sm opacity-80 mb-3">
+                  {total === 1 ? tr('dashboard.gradeCountOne') : fill(tr('dashboard.gradeCount'), { n: total })}
+                </p>
+                {total < MIN_TO_COMPARE ? (
+                  <p className="text-sm opacity-80">{tr('dashboard.gradeFew')}</p>
+                ) : (
+                  <BarList
+                    max={topShare}
+                    rows={APTITUDES.map(apt => {
+                      const share = (Number(row[apt]) || 0) / total;
+                      return { key: apt, label: aptitudeLabel(apt), value: share, text: `${Math.round(share * 100)}%`, color: APTITUDE_COLORS[apt] };
+                    })}
+                  />
+                )}
+              </div>
+            ))}
           </div>
-        </ChartCard>
-
-        {/* Radar Chart */}
-        <ChartCard t={t} title={tr('dashboard.aptitudeRadar')}>
-          <ResponsiveContainer width="100%" height={280}>
-            <RadarChart data={aptitudeData} cx="50%" cy="50%" outerRadius="70%">
-              <PolarGrid strokeDasharray="3 3" opacity={0.2} />
-              <PolarAngleAxis dataKey="name" tick={{ fontSize: 11, fontWeight: 600 }} />
-              <PolarRadiusAxis allowDecimals={false} tick={{ fontSize: 10 }} />
-              <Radar
-                name="Aptitude"
-                dataKey="value"
-                stroke="#6366f1"
-                fill="#6366f1"
-                fillOpacity={0.25}
-                strokeWidth={2}
-              />
-              <Tooltip />
-            </RadarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </div>
-
-      {/* Age Group + Theme */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <ChartCard t={t} title={tr('dashboard.ageGroupBreakdown')}>
-          <ResponsiveContainer width="100%" height={280}>
-            <PieChart>
-              <Pie
-                data={ageData}
-                dataKey="value"
-                nameKey="name"
-                cx="50%"
-                cy="50%"
-                innerRadius={50}
-                outerRadius={100}
-                paddingAngle={3}
-                label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
-              >
-                {ageData.map((_, i) => (
-                  <Cell key={i} fill={['#6366f1', '#06b6d4', '#f59e0b'][i % 3]} />
-                ))}
-              </Pie>
-              <Tooltip />
-              <Legend />
-            </PieChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        {/* Theme Distribution — Donut with theme colors */}
-        <ChartCard t={t} title={tr('dashboard.themeDistribution')}>
-          <ResponsiveContainer width="100%" height={280}>
-            <PieChart>
-              <Pie
-                data={themeData}
-                dataKey="value"
-                nameKey="name"
-                cx="50%"
-                cy="50%"
-                innerRadius={50}
-                outerRadius={100}
-                paddingAngle={3}
-                label={({ name, percent }) => `${name} ${((percent ?? 0) * 100).toFixed(0)}%`}
-              >
-                {themeData.map((entry) => (
-                  <Cell key={entry.name} fill={THEME_COLORS[entry.name] || '#6366f1'} />
-                ))}
-              </Pie>
-              <Tooltip />
-              <Legend />
-            </PieChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </div>
-
-      {/* Cross-tab: aptitude mix by age group — the "science" chart judges care about */}
-      {crossTabHasData && (
-        <ChartCard t={t} title={tr('dashboard.aptitudeByAge')}>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={crossTabData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-              <XAxis dataKey="name" tick={{ fontSize: 12, fontWeight: 600 }} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-              <Tooltip />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              {ALL_APTITUDES.map(apt => (
-                <Bar key={apt} dataKey={apt} stackId="a" fill={APTITUDE_COLORS[apt]} />
-              ))}
-            </BarChart>
-          </ResponsiveContainer>
-          <p className="text-xs opacity-50 font-medium mt-3">
-            {tr('dashboard.aptitudeByAgeDesc')}
-          </p>
         </ChartCard>
       )}
 
-      {/* Timeline */}
-      <ChartCard t={t} title={tr('dashboard.submissionsOverTime')}>
-        <ResponsiveContainer width="100%" height={250}>
-          <LineChart data={timeData} margin={{ top: 5, right: 20, bottom: 5, left: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-            <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-            <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-            <Tooltip />
-            <Line type="monotone" dataKey="count" stroke="#6366f1" strokeWidth={3} dot={{ r: 5, strokeWidth: 2 }} activeDot={{ r: 7 }} />
-          </LineChart>
-        </ResponsiveContainer>
-        <div className="flex items-center gap-2 mt-3 text-xs opacity-50 font-medium">
-          <TrendingUp className="w-3.5 h-3.5" /> {data.total} total across {timeData.length} day{timeData.length !== 1 ? 's' : ''}
-        </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <ChartCard t={t} title={say(leaderFact('dashboard.age', gradeCounts))} note={tr('dashboard.ageDesc')}>
+          <BarList
+            rows={gradeCounts.map(row => ({
+              key: row.name, label: row.label, value: row.value, text: withShare(row.value, gradeTotal), color: PLAIN_BAR,
+            }))}
+          />
+        </ChartCard>
+
+        <ChartCard t={t} title={say(leaderFact('dashboard.style', styleCounts))} note={tr('dashboard.styleDesc')}>
+          <BarList
+            rows={styleCounts.map(row => ({
+              key: row.name, label: row.label, value: row.value,
+              text: withShare(row.value, styleTotal), color: THEME_COLORS[row.name] || PLAIN_BAR,
+            }))}
+          />
+        </ChartCard>
+      </div>
+
+      <ChartCard t={t} title={say(dayFact)} note={tr('dashboard.dayDesc')}>
+        {dayRows.length > 1 && (
+          <div role="img" aria-label={say(dayFact)}>
+            <ResponsiveContainer width="100%" height={250}>
+              <BarChart data={dayRows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                <CartesianGrid vertical={false} stroke="currentColor" strokeOpacity={0.15} />
+                <XAxis dataKey="label" tick={{ fontSize: 12, fill: 'currentColor' }} tickLine={false} stroke="currentColor" interval="equidistantPreserveStart" minTickGap={12} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: 'currentColor' }} tickLine={false} axisLine={false} width={36} />
+                <Tooltip
+                  cursor={{ fill: 'currentColor', fillOpacity: 0.08 }}
+                  contentStyle={{ backgroundColor: '#0f172a', border: 'none', borderRadius: 8, color: '#ffffff', fontSize: 13 }}
+                  itemStyle={{ color: '#ffffff' }}
+                  separator=""
+                  formatter={value => [value === 1 ? tr('dashboard.gradeCountOne') : fill(tr('dashboard.gradeCount'), { n: Number(value) }), '']}
+                />
+                <Bar dataKey="value" fill={PLAIN_BAR} radius={[4, 4, 0, 0]} maxBarSize={48} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </ChartCard>
     </div>
   );
@@ -373,17 +318,18 @@ function StatCard({ t, label, value, icon, color, pulse }: { t: ThemeStyles; lab
         <span className={`opacity-50 ${t.iconColor}`}>{icon}</span>
         <p className="text-xs font-bold uppercase tracking-wider opacity-50">{label}</p>
       </div>
-      <p className={`text-3xl font-extrabold`} style={color ? { color } : undefined}>
+      <p className={`text-2xl sm:text-3xl font-extrabold break-words`} style={color ? { color } : undefined}>
         <span className={color ? '' : t.accentText}>{value}</span>
       </p>
     </div>
   );
 }
 
-function ChartCard({ t, title, children }: { t: ThemeStyles; title: string; children: React.ReactNode }) {
+function ChartCard({ t, title, note, children }: { t: ThemeStyles; title: string; note: string; children: React.ReactNode }) {
   return (
     <div className="p-6 rounded-2xl border border-current/10 bg-current/5">
-      <h3 className={`text-lg font-bold mb-4 ${t.accentText}`}>{title}</h3>
+      <h3 className={`text-lg font-bold mb-1 ${t.accentText}`}>{title}</h3>
+      <p className="text-sm opacity-80 mb-5">{note}</p>
       {children}
     </div>
   );
