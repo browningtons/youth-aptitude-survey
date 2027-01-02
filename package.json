@@ -12,7 +12,7 @@
   "dependencies": {
     "@tailwindcss/vite": "^4.2.2",
     "canvas-confetti": "^1.9.4",
-    "html2canvas": "^1.4.1",
+    "html2canvas-pro": "^2.8.1",
     "jspdf": "^4.2.1",
     "lucide-react": "^1.6.0",
     "qrcode.react": "^4.2.0",

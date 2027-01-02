@@ -24,7 +24,9 @@ export async function handleDownload(
 
     await new Promise(resolve => setTimeout(resolve, 50));
 
-    const { default: html2canvas } = await import('html2canvas');
+    // The -pro fork reads oklch() and color-mix(), which Tailwind 4 writes for
+    // every colour. Plain html2canvas throws on them and saves nothing.
+    const { default: html2canvas } = await import('html2canvas-pro');
     const canvas = await html2canvas(element, {
       scale: 2,
       useCORS: true,
