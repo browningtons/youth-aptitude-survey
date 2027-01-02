@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { User, Rocket, Sparkles, RefreshCcw, Download, Share2, QrCode, FileText, BookOpen, Users, Zap, Compass, ChevronDown } from 'lucide-react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import type { AgeGroup, Aptitude, Theme, ThemeStyles } from '../types';
 import type { RankedAptitude } from '../hooks/useSurvey';
 import { APTITUDE_DETAILS } from '../data/aptitudes';
 import { handleDownload } from '../utils/download';
+import { fill, leaderFact } from '../utils/chartFacts';
+import BarList from './BarList';
 import { useI18n } from '../i18n';
 
 // QRModal ships qrcode.react — only render on demand when the student taps Share.
@@ -54,10 +55,15 @@ export default function Results({ t, themeKey, name, ageGroup, getRankedAptitude
   const PrimaryIcon = primaryInfo.icon;
   const SecondaryIcon = secondaryInfo.icon;
 
-  const chartData = ranked.map(r => ({
-    name: r.aptitude,
-    score: r.score
+  const scoreRows = ranked.map(r => ({
+    key: r.aptitude,
+    label: tr(`aptitude.${r.aptitude}`),
+    value: r.score,
+    text: String(r.score),
+    color: CHART_COLORS[r.aptitude],
   }));
+  const scoreFact = leaderFact('results.top', scoreRows);
+  const answered = scoreRows.reduce((sum, row) => sum + row.value, 0);
 
   // Celebratory burst on mount, colored by the student's primary aptitude.
   // canvas-confetti is lazy-loaded so students who don't reach results never
@@ -157,20 +163,9 @@ export default function Results({ t, themeKey, name, ageGroup, getRankedAptitude
 
         {/* Score Breakdown Chart */}
         <section className="mb-10 rounded-2xl p-4 sm:p-6 border border-current/10 bg-current/5" aria-label="Score breakdown">
-          <h3 className={`text-lg font-bold mb-4 ${t.accentText}`}>{tr('results.scoreBreakdown')}</h3>
-          <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={chartData} layout="vertical" margin={{ left: 10, right: 30 }}>
-              <CartesianGrid strokeDasharray="3 3" opacity={0.15} horizontal={false} />
-              <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
-              <YAxis type="category" dataKey="name" tick={{ fontSize: 12 }} width={80} />
-              <Tooltip />
-              <Bar dataKey="score" name="Score" radius={[0, 6, 6, 0]} barSize={20}>
-                {chartData.map((entry) => (
-                  <Cell key={entry.name} fill={CHART_COLORS[entry.name as Aptitude]} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+          <h3 className={`text-lg font-bold mb-1 ${t.accentText}`}>{fill(tr(scoreFact.key), scoreFact.vars)}</h3>
+          <p className="text-sm opacity-80 mb-5">{fill(tr('results.scoreDesc'), { total: answered })}</p>
+          <BarList rows={scoreRows} />
         </section>
 
         <div className="text-left w-full">
