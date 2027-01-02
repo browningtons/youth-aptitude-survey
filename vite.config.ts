@@ -11,11 +11,13 @@ export default defineConfig(({ command }) => ({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      // jsPDF dynamically imports canvg and dompurify only for doc.svg()/doc.html(),
-      // which src/utils/pdf.ts never calls. (html2canvas IS used by src/utils/download.ts.)
+      // jsPDF dynamically imports canvg, dompurify and html2canvas only for
+      // doc.svg()/doc.html(), which src/utils/pdf.ts never calls.
+      // (src/utils/download.ts uses html2canvas-pro, a separate package.)
       ...(command === 'build'
         ? {
             canvg: path.resolve(__dirname, './src/utils/emptyOptionalDep.ts'),
+            html2canvas: path.resolve(__dirname, './src/utils/emptyOptionalDep.ts'),
             dompurify: path.resolve(__dirname, './src/utils/emptyOptionalDep.ts'),
           }
         : {}),
